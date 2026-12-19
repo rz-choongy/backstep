@@ -46,6 +46,7 @@ function ready(): string | undefined {
 let pendingApproval: ((d: Decision) => void) | undefined;
 
 let win: BrowserWindow;
+let overlay: BrowserWindow;
 let journal: Journal;
 let desktop: Desktop;
 let agent: Agent | undefined;
@@ -124,8 +125,37 @@ function createWindow() {
   win.loadFile(path.join(__dirname, '..', 'src', 'ui', 'index.html'));
   win.once('ready-to-show', () => {
     win.show();
-    pushState();
+    if (!process.env.BACKSTEP_SNAPSHOT) pushState();
   });
+}
+
+/** Full-screen, click-through layer that shows where the agent acts. Hidden from the agent's own screenshots. */
+function createOverlay() {
+  const { bounds } = eScreen.getPrimaryDisplay();
+  overlay = new BrowserWindow({
+    ...bounds,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: false,
+    focusable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    alwaysOnTop: true,
+    show: false,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+  });
+  overlay.setIgnoreMouseEvents(true);
+  overlay.setContentProtection(process.env.BACKSTEP_RECORDING !== '1');
+  overlay.setAlwaysOnTop(true, 'screen-saver');
+  overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  overlay.loadFile(path.join(__dirname, '..', 'src', 'ui', 'overlay.html'));
+}
+function fx(kind: 'working' | 'idle' | 'rewind' | 'action', payload?: unknown) {
+  if (!overlay || overlay.isDestroyed()) return;
+  if (kind !== 'idle' && !overlay.isVisible()) overlay.showInactive();
+  overlay.webContents.send('fx', { kind, ...(payload as object) });
+  if (kind === 'idle') setTimeout(() => !busy && overlay.hide(), 900);
 }
 
 function toggle() {
@@ -156,6 +186,8 @@ async function doUndo(runId?: number, uptoStepId?: number) {
   pushState();
   const needsApp = run.steps.some((s) => !s.undone && s.inverse?.kind === 'app_undo' && (uptoStepId === undefined || s.id >= uptoStepId));
   if (needsApp) await stepAside();
+  fx('rewind');
+  send('rewind', run.id);
   try {
     const r = await undoRun(journal, run, { appUndo: () => desktop.appUndo(), setClipboard: async () => {}, trashDir }, uptoStepId);
     const parts = [`Undid ${r.undone} step${r.undone === 1 ? '' : 's'} of “${run.prompt}”.`];
@@ -164,6 +196,7 @@ async function doUndo(runId?: number, uptoStepId?: number) {
     send('say', parts.join(' '));
   } finally {
     busy = false;
+    fx('idle');
     stepBack();
     pushState();
   }
@@ -185,6 +218,7 @@ async function doRun(text: string) {
     pendingApproval?.('deny');
   });
   await stepAside();
+  fx('working');
   try {
     await desktop.init();
     const before = await capture.full(320, Math.round((320 * desktop.shot.height) / desktop.shot.width)).catch(() => undefined);
@@ -194,20 +228,44 @@ async function doRun(text: string) {
   } finally {
     globalShortcut.unregister('Escape');
     busy = false;
+    fx('idle');
     stepBack();
     pushState();
   }
 }
 
-/** Dev only: write PNGs of the panel (idle, then with a sample approval card) and quit. */
+/** Dev only: write PNGs of the panel and overlay with sample data, then quit. Never touches the real journal. */
 async function snapshot(out: string) {
-  while (win.webContents.isLoading()) await sleep(100);
-  await sleep(800);
-  fs.writeFileSync(`${out}-idle.png`, (await win.webContents.capturePage()).toPNG());
-  send('say', 'Moved 14 files into 4 folders. Say “undo” to put them all back.');
-  send('approve', { summary: 'Click at 812,604 (this often sends or submits)' });
-  await sleep(400);
-  fs.writeFileSync(`${out}-approve.png`, (await win.webContents.capturePage()).toPNG());
+  const shot = async (w: BrowserWindow, name: string) => fs.writeFileSync(`${out}-${name}.png`, (await w.webContents.capturePage()).toPNG());
+  while (win.webContents.isLoading() || overlay.webContents.isLoading()) await sleep(100);
+  win.webContents.send('state', { runs: [], busy: false, settings: { preset: 'claude', model: '', baseUrl: '', mode: 'careful' }, presets: {}, hotkey: HOTKEY, platform: process.platform });
+  await sleep(700);
+  await shot(win, 'empty');
+  const steps = ['Created folder ~/Downloads/PDFs', 'Moved invoice.pdf → PDFs/', 'Moved receipt.pdf → PDFs/', 'Click at 640,412', 'Typed “Q3 numbers”'].map((summary, i) => ({ id: i + 1, tool: 'x', summary, inverse: i === 3 ? null : { kind: 'fs_move' }, at: Date.now(), undone: false }));
+  const run = { id: 1, prompt: 'Tidy my Downloads by file type', startedAt: Date.now() - 40000, status: 'running', steps: steps.slice(0, 3) };
+  const base = { busy: true, settings: { preset: 'claude', model: '', baseUrl: '', mode: 'careful' }, presets: {}, hotkey: HOTKEY, platform: process.platform };
+  win.webContents.send('state', { ...base, runs: [run] });
+  await sleep(50);
+  win.webContents.send('state', { ...base, runs: [{ ...run, steps }] });
+  win.webContents.send('status', 'Moving the images next');
+  await sleep(120);
+  await shot(win, 'working');
+  overlay.showInactive();
+  fx('working');
+  fx('action', { name: 'left_click', at: { x: 0.42, y: 0.38 } });
+  fx('action', { name: 'type', text: 'Q3 numbers for the board' });
+  await sleep(350);
+  await shot(overlay, 'overlay');
+  const done = { ...run, status: 'undone', steps: steps.map((st) => ({ ...st, undone: !!st.inverse })) };
+  win.webContents.send('state', { ...base, busy: false, runs: [{ ...run, status: 'done', steps }] });
+  await sleep(50);
+  win.webContents.send('rewind', 1);
+  win.webContents.send('state', { ...base, busy: false, runs: [done] });
+  win.webContents.send('say', 'Undid 4 steps of “Tidy my Downloads by file type”. 1 click can’t be undone automatically.');
+  await sleep(160);
+  await shot(win, 'rewind');
+  await sleep(900);
+  await shot(win, 'undone');
   app.quit();
 }
 
@@ -230,8 +288,13 @@ app.whenReady().then(() => {
       };
     });
   createWindow();
+  createOverlay();
+  desktop.onAction = (name, at, text) => fx('action', { name, at, text });
   globalShortcut.register(HOTKEY, toggle);
-  if (process.env.BACKSTEP_SNAPSHOT) void snapshot(process.env.BACKSTEP_SNAPSHOT);
+  if (process.env.BACKSTEP_SNAPSHOT) {
+    void snapshot(process.env.BACKSTEP_SNAPSHOT);
+    return;
+  }
 
   ipcMain.on('submit', (_e, text: string) => void doRun(String(text)));
   ipcMain.on('undo', (_e, runId?: number, stepId?: number) => void doUndo(runId, stepId));

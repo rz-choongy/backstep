@@ -5,6 +5,9 @@ let busy = false;
 let lastState;
 let settingsOpen = false;
 let approving = false;
+const seenSteps = new Set();
+const wasUndone = new Set();
+let firstRender = true;
 
 function esc(s) {
   return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -16,6 +19,7 @@ function ago(t) {
   if (s < 86400) return `${Math.round(s / 3600)} h ago`;
   return new Date(t).toLocaleDateString();
 }
+const EXAMPLES = ['Tidy my Downloads by file type', 'Rename the screenshots on my Desktop by date', 'Draft a reply to the open email, don’t send'];
 const STATUS = { running: 'working…', done: 'done', stopped: 'stopped', error: 'error', undone: 'undone', 'partly-undone': 'partly undone' };
 
 function render(state) {
@@ -26,11 +30,19 @@ function render(state) {
   $('hotkey').textContent = `${state.settings.mode === 'auto' ? 'Auto' : 'Careful'} · ${state.platform === 'darwin' ? '⌘⇧Space' : 'Ctrl+Shift+Space'}`;
   $('go').disabled = busy;
   $('stop').hidden = !busy;
-  if (!busy) $('status').textContent = '';
+  if (!busy) {
+    $('status').textContent = '';
+    $('status').classList.remove('working');
+  }
 
   const tl = $('timeline');
   if (!state.runs.length) {
-    tl.innerHTML = '<div class="empty">Every action shows up here, and anything marked ↺ can be undone. Try: “tidy my Downloads folder by file type”, then say “undo”.</div>';
+    tl.innerHTML = `<div class="empty">
+      <div class="empty-mark">↶</div>
+      <p>Ask for anything. Every step lands here, and you can take it back.</p>
+      <div class="chips">${EXAMPLES.map((x) => `<button class="chip" data-example="${esc(x)}">${esc(x)}</button>`).join('')}</div>
+    </div>`;
+    firstRender = false;
     return;
   }
   tl.innerHTML = state.runs
@@ -39,14 +51,23 @@ function render(state) {
       const canUndo = !busy && run.status !== 'running' && rev > 0;
       const steps = run.steps
         .map((s) => {
-          const cls = `${s.inverse ? 'rev' : 'norev'}${s.undone ? ' done' : ''}`;
+          let cls = `${s.inverse ? 'rev' : 'norev'}${s.undone ? ' done' : ''}`;
+          let style = '';
+          if (!firstRender && !seenSteps.has(s.id)) cls += ' enter';
+          if (s.undone && !wasUndone.has(s.id) && !firstRender) {
+            // Rewind: newest step strikes through first.
+            const order = run.steps.length - 1 - run.steps.indexOf(s);
+            cls += ' rewinding';
+            style = ` style="animation-delay:${order * 70}ms"`;
+          }
           const dot = s.inverse ? '↺' : '·';
           const back = s.inverse && !s.undone && canUndo ? `<button data-run="${run.id}" data-step="${s.id}" title="Undo this step and everything after it">back to here</button>` : '';
           const err = s.undoError ? `<div class="err">${esc(s.undoError)}</div>` : '';
-          return `<li class="step ${cls}" title="${s.inverse ? 'Can be undone' : "Can't be undone automatically"}"><span class="dot">${dot}</span><span class="txt">${esc(s.summary)}</span>${back}</li>${err}`;
+          return `<li class="step ${cls}"${style} title="${s.inverse ? 'Can be undone' : "Can't be undone automatically"}"><span class="dot">${dot}</span><span class="txt">${esc(s.summary)}</span>${back}</li>${err}`;
         })
         .join('');
-      return `<div class="run ${run.status === 'undone' ? 'undone' : ''}">
+      const live = run.status === 'running' ? ' live' : '';
+      return `<div class="run ${run.status === 'undone' ? 'undone' : ''}${live}">
         <div class="run-head">
           ${run.before ? `<img src="data:image/png;base64,${run.before}" alt="Screen before">` : ''}
           <div class="run-title"><b>${esc(run.prompt)}</b>
@@ -59,9 +80,20 @@ function render(state) {
       </div>`;
     })
     .join('');
+  for (const r of state.runs) for (const st of r.steps) {
+    seenSteps.add(st.id);
+    if (st.undone) wasUndone.add(st.id);
+  }
+  firstRender = false;
 }
 
 $('timeline').addEventListener('click', (e) => {
+  const chip = e.target.closest('[data-example]');
+  if (chip) {
+    input.value = chip.dataset.example;
+    input.focus();
+    return;
+  }
   const b = e.target.closest('button[data-run]');
   if (!b) return;
   backstep.undo(Number(b.dataset.run), b.dataset.step ? Number(b.dataset.step) : undefined);
@@ -152,6 +184,13 @@ backstep.on('say', (t) => {
 });
 backstep.on('status', (t) => {
   $('status').textContent = t.split('\n')[0];
+  $('status').classList.add('working');
+});
+backstep.on('rewind', () => {
+  const m = document.querySelector('.mark');
+  m.classList.remove('spin');
+  void m.offsetWidth;
+  m.classList.add('spin');
 });
 backstep.on('focus-input', () => input.focus());
 backstep.ready();

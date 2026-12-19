@@ -32,6 +32,8 @@ export class Desktop extends BetaAbstractComputerToolset20260801 {
   mode: Mode = 'careful';
   /** Set per run when the user picks "Allow the rest of this task". */
   allowRest = false;
+  /** For the on-screen overlay: what is about to happen and where (0..1 of the screen). */
+  onAction?: (name: string, at?: { x: number; y: number }, text?: string) => void;
   approver?: (a: ApprovalAsk & { preview?: string; point?: { x: number; y: number } }) => Promise<Decision>;
   /** Screenshot size in pixels (what the model sees). */
   shot = { width: MAX_EDGE, height: 800 };
@@ -69,6 +71,9 @@ export class Desktop extends BetaAbstractComputerToolset20260801 {
     if (this.stopped) throw new StoppedError();
     await this.gate(name, input as unknown as Record<string, unknown>);
     if (this.stopped) throw new StoppedError();
+    const i = input as unknown as Record<string, unknown>;
+    const at = (i.coordinate as XY | undefined) ?? undefined;
+    this.onAction?.(name, at ? { x: at[0] / this.shot.width, y: at[1] / this.shot.height } : undefined, typeof i.text === 'string' ? i.text : undefined);
     return super.execute(ctx, name, input);
   }
 

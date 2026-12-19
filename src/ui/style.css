@@ -65,3 +65,29 @@ select { width: 100%; font: inherit; color: var(--text); background: rgba(0,0,0,
 .approve .row { justify-content: flex-end; flex-wrap: wrap; }
 button.primary { background: var(--bad); color: #1a0b08; border-color: transparent; font-weight: 600; }
 .mode-pill { font-size: 10px; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--line); color: var(--dim); }
+
+/* ---- delight ---- */
+.mark { display: inline-block; }
+.mark.spin { animation: spinback 0.7s cubic-bezier(.3,.7,.2,1); }
+@keyframes spinback { from { transform: rotate(0); } to { transform: rotate(-360deg); } }
+.status.working::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--accent); vertical-align: 1px; animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.3; transform: scale(0.7); } }
+.run { transition: opacity 0.4s ease, border-color 0.4s ease; }
+.run.live { border-color: rgba(255, 180, 58, 0.45); box-shadow: 0 0 0 3px rgba(255, 180, 58, 0.08); }
+.step.enter { animation: enter 0.35s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes enter { from { opacity: 0; transform: translateY(-6px); } }
+.step.rewinding { animation: rewind 0.45s ease both; }
+.step.rewinding .dot { animation: undot 0.45s ease both; animation-delay: inherit; }
+@keyframes rewind { from { text-decoration-color: transparent; color: var(--text); background: rgba(127, 209, 139, 0.14); } to { text-decoration-color: currentColor; background: transparent; } }
+@keyframes undot { 40% { transform: rotate(-200deg) scale(1.4); } to { transform: rotate(-360deg); } }
+.empty { text-align: center; padding: 26px 8px 8px; }
+.empty-mark { font-size: 30px; color: var(--accent); animation: float 3.2s ease-in-out infinite; }
+@keyframes float { 50% { transform: translateY(-4px) rotate(-8deg); } }
+.empty p { margin: 6px 0 14px; }
+.chips { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
+.chip { text-align: left; color: var(--text); background: rgba(255,255,255,0.04); border-radius: 10px; padding: 8px 11px; transition: background 0.15s ease, transform 0.15s ease; }
+.chip:hover { background: rgba(255, 180, 58, 0.12); transform: translateX(2px); }
+.approve { animation: enter 0.25s cubic-bezier(.2,.8,.2,1) both; }
+#go { transition: transform 0.12s ease, filter 0.12s ease; }
+#go:active { transform: scale(0.96); }
+@media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
