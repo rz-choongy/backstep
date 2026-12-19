@@ -1,0 +1,74 @@
+{
+  "name": "backstep",
+  "version": "0.1.0",
+  "description": "An open-source computer-use agent you can undo. Any model, including local ones.",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p .",
+    "start": "npm run build && electron .",
+    "test": "vitest run",
+    "dist": "npm run build && electron-builder --publish never"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
+    "@nut-tree-fork/nut-js": "^4.2.6"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  },
+  "productName": "Backstep",
+  "build": {
+    "appId": "dev.backstep.app",
+    "productName": "Backstep",
+    "files": [
+      "dist/**",
+      "src/ui/**",
+      "package.json"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "category": "public.app-category.productivity",
+      "extendInfo": {
+        "NSAppleEventsUsageDescription": "Backstep controls apps on your behalf when you ask it to.",
+        "NSScreenCaptureUsageDescription": "Backstep looks at your screen to do what you ask."
+      },
+      "hardenedRuntime": true,
+      "identity": null
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "asarUnpack": [
+      "node_modules/@nut-tree-fork/**"
+    ]
+  }
+}

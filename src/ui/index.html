@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Backstep</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="panel">
+  <header class="drag">
+    <div class="brand"><span class="mark">↶</span> Backstep</div>
+    <div class="hint" id="hotkey"></div>
+    <button class="icon nodrag" id="gear" title="Settings">⚙</button>
+    <button class="icon nodrag" id="hide" title="Hide">×</button>
+  </header>
+
+  <section id="settings" class="keybox" hidden>
+    <label>Model provider
+      <select id="preset"></select>
+    </label>
+    <label>Model <input id="model" placeholder="model name" autocomplete="off"></label>
+    <label id="urlrow">Server URL <input id="baseUrl" placeholder="http://localhost:11434/v1" autocomplete="off"></label>
+    <label id="keyrow">API key <input id="key" type="password" placeholder="saved, encrypted, on this computer" autocomplete="off"></label>
+    <label>When an action can't be undone
+      <select id="mode">
+        <option value="careful">Ask me first (Careful)</option>
+        <option value="auto">Just do it (Auto)</option>
+      </select>
+    </label>
+    <p class="fine">Local models work through Ollama or LM Studio. Pick a vision model, e.g. qwen2.5vl. Nothing leaves your computer.</p>
+    <div class="row"><span class="status"></span><button id="savesettings">Save</button></div>
+  </section>
+
+  <section id="approve" class="approve" hidden>
+    <div class="approve-title">This can't be undone. Go ahead?</div>
+    <div id="approve-what" class="approve-what"></div>
+    <div id="approve-preview" class="approve-preview"></div>
+    <div class="row">
+      <button id="deny">No (Esc)</button>
+      <button id="allow-rest" title="Stop asking for the rest of this task">Allow all for this task</button>
+      <button id="allow" class="primary">Allow (Enter)</button>
+    </div>
+  </section>
+
+  <form id="ask" class="ask">
+    <textarea id="input" rows="2" placeholder="Tell it what to do… or say “undo”"></textarea>
+    <div class="row">
+      <span id="status" class="status"></span>
+      <button type="button" id="stop" class="stop" hidden>Stop (Esc)</button>
+      <button type="submit" id="go">Go</button>
+    </div>
+  </form>
+
+  <div id="say" class="say" hidden></div>
+
+  <main id="timeline" class="timeline"></main>
+</div>
+<script src="renderer.js"></script>
+</body>
+</html>
