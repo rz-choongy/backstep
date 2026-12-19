@@ -23,3 +23,19 @@ describe('OpenAI-compatible backend helpers', () => {
     expect(isUndoRequest('open the undo menu in Word')).toBe(false);
   });
 });
+
+import { parseTextToolCalls } from '../src/agent';
+describe('text tool calls (models without tool calling)', () => {
+  it('reads a fenced calls block', () => {
+    const r = parseTextToolCalls('Making the folders.\n```json\n{"calls":[{"tool":"make_folder","args":{"path":"~/a"}}]}\n```');
+    expect(r.say).toBe('Making the folders.');
+    expect(r.calls).toEqual([{ name: 'make_folder', args: { path: '~/a' } }]);
+  });
+  it('reads a bare single call and a list', () => {
+    expect(parseTextToolCalls('{"tool":"computer","args":{"action":"screenshot"}}').calls[0].name).toBe('computer');
+    expect(parseTextToolCalls('[{"name":"list_folder","arguments":{"path":"~"}}]').calls[0].args).toEqual({ path: '~' });
+  });
+  it('treats prose with no JSON as the final answer', () => {
+    expect(parseTextToolCalls('All done, moved 4 files.').calls).toEqual([]);
+  });
+});

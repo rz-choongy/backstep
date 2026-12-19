@@ -29,7 +29,7 @@ export const PRESETS: Record<string, Omit<ModelConfig, 'apiKey'> & { label: stri
   openai: { label: 'OpenAI', provider: 'openai-compatible', baseUrl: 'https://api.openai.com/v1', model: '', needsKey: true },
   openrouter: { label: 'OpenRouter (any model)', provider: 'openai-compatible', baseUrl: 'https://openrouter.ai/api/v1', model: '', needsKey: true },
   gemini: { label: 'Google Gemini', provider: 'openai-compatible', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: '', needsKey: true },
-  ollama: { label: 'Ollama (local)', provider: 'openai-compatible', baseUrl: 'http://localhost:11434/v1', model: 'qwen2.5vl:7b', needsKey: false },
+  ollama: { label: 'Ollama (local)', provider: 'openai-compatible', baseUrl: 'http://localhost:11434/v1', model: 'qwen3-vl:8b', needsKey: false },
   lmstudio: { label: 'LM Studio (local)', provider: 'openai-compatible', baseUrl: 'http://localhost:1234/v1', model: '', needsKey: false },
 };
 
@@ -166,6 +166,9 @@ export class Agent {
       { type: 'function', function: { name: 'computer', description: computerToolDescription(width, height), parameters: COMPUTER_PARAMS } },
       ...FS_TOOLS.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } })),
     ];
+    // Models without native tool calling get the same tools described in text and answer with JSON.
+    let textTools = false;
+    let nudged = false;
     const first = (await this.desktop.perform('screenshot', {})) as { data: string };
     const messages: CompatMessage[] = [
       { role: 'system', content: SYSTEM },
@@ -176,34 +179,68 @@ export class Agent {
       if (this.desktop.stopped) throw new StoppedError();
       ev.status('Thinking…');
       trimImages(messages, 3);
+      const body = textTools
+        ? { model: this.config.model, messages: [{ role: 'system', content: SYSTEM + '\n\n' + textToolsPrompt(tools) }, ...messages.slice(1)] }
+        : { model: this.config.model, messages, tools, tool_choice: 'auto' };
       const res = await fetch(`${base}/chat/completions`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...(this.config.apiKey ? { authorization: `Bearer ${this.config.apiKey}` } : {}) },
-        body: JSON.stringify({ model: this.config.model, messages, tools, tool_choice: 'auto' }),
+        body: JSON.stringify(body),
       });
-      if (!res.ok) throw new Error(`${this.config.model} returned ${res.status}: ${(await res.text()).slice(0, 300)}`);
-      const data = (await res.json()) as { choices?: Array<{ message: CompatAssistant; finish_reason?: string }> };
+      if (!res.ok) {
+        const err = (await res.text()).slice(0, 300);
+        if (!textTools && /tool/i.test(err) && /support|not allowed|unsupported|invalid/i.test(err)) {
+          textTools = true;
+          ev.status('This model has no tool calling; switching to JSON replies');
+          turn--;
+          continue;
+        }
+        throw new Error(`${this.config.model} returned ${res.status}: ${err}`);
+      }
+      const data = (await res.json()) as { choices?: Array<{ message: CompatAssistant }> };
       const msg = data.choices?.[0]?.message;
       if (!msg) throw new Error('The model returned no message.');
-      messages.push({ role: 'assistant', content: msg.content ?? '', ...(msg.tool_calls?.length ? { tool_calls: msg.tool_calls } : {}) });
-      const said = typeof msg.content === 'string' ? msg.content.trim() : '';
-      if (said) ev.say(said);
-      if (!msg.tool_calls?.length) {
+      const text = typeof msg.content === 'string' ? msg.content : '';
+
+      let calls: Array<{ id: string; name: string; rawArgs: string }>;
+      if (textTools) {
+        const parsed = parseTextToolCalls(text);
+        calls = parsed.calls.map((c, i) => ({ id: `t${turn}_${i}`, name: c.name, rawArgs: JSON.stringify(c.args) }));
+        messages.push({ role: 'assistant', content: text });
+        if (parsed.say) ev.say(parsed.say);
+      } else {
+        calls = (msg.tool_calls ?? []).map((c) => ({ id: c.id, name: c.function.name, rawArgs: c.function.arguments || '{}' }));
+        messages.push({ role: 'assistant', content: text, ...(msg.tool_calls?.length ? { tool_calls: msg.tool_calls } : {}) });
+        if (text.trim()) ev.say(text.trim());
+      }
+      if (!calls.length) {
+        // Weaker models often announce the next step and forget the JSON. Nudge once before finishing.
+        if (textTools && !nudged) {
+          nudged = true;
+          messages.push({ role: 'user', content: 'If the task is not finished, reply now with the JSON block for the next tool calls. If it is finished, reply with just a one-line summary.' });
+          continue;
+        }
         this.journal.finish(run, 'done');
         return true;
       }
+      nudged = false;
 
       const images: string[] = [];
-      for (const call of msg.tool_calls) {
+      const textReplies: string[] = [];
+      const reply = (id: string, name: string, content: string) => {
+        if (textTools) textReplies.push(`${name}: ${content}`);
+        else messages.push({ role: 'tool', tool_call_id: id, content });
+      };
+      for (const call of calls) {
         if (this.desktop.stopped) throw new StoppedError();
         let args: Record<string, unknown>;
         try {
-          args = JSON.parse(call.function.arguments || '{}');
+          args = JSON.parse(call.rawArgs);
         } catch {
-          messages.push({ role: 'tool', tool_call_id: call.id, content: 'Error: arguments were not valid JSON. Try again.' });
+          reply(call.id, call.name, 'Error: arguments were not valid JSON. Try again.');
           continue;
         }
-        if (call.function.name === 'computer') {
+        if (call.name === 'computer') {
           const action = String(args.action ?? '');
           ev.status(action.replace(/_/g, ' '));
           try {
@@ -211,27 +248,30 @@ export class Agent {
             const out = await this.desktop.perform(action as B.BetaComputerMemberName, normalizeArgs(args));
             if (out && typeof out === 'object' && 'data' in out) {
               images.push((out as { data: string }).data);
-              messages.push({ role: 'tool', tool_call_id: call.id, content: 'Screenshot taken; it is attached in the next message.' });
+              reply(call.id, call.name, 'Screenshot taken; it is attached in the next message.');
             } else if (out && typeof out === 'object' && 'x' in out) {
               const p = out as { x: number; y: number };
-              messages.push({ role: 'tool', tool_call_id: call.id, content: `X=${p.x},Y=${p.y}` });
+              reply(call.id, call.name, `X=${p.x},Y=${p.y}`);
             } else {
-              messages.push({ role: 'tool', tool_call_id: call.id, content: typeof out === 'string' && out ? out : 'OK' });
+              reply(call.id, call.name, typeof out === 'string' && out ? out : 'OK');
             }
           } catch (e) {
             if (e instanceof StoppedError || this.desktop.stopped) throw new StoppedError();
-            const text = e instanceof ToolError ? (typeof e.content === 'string' ? e.content : 'The action failed.') : e instanceof Error ? e.message : String(e);
-            messages.push({ role: 'tool', tool_call_id: call.id, content: `Error: ${text}` });
+            const t = e instanceof ToolError ? (typeof e.content === 'string' ? e.content : 'The action failed.') : e instanceof Error ? e.message : String(e);
+            reply(call.id, call.name, `Error: ${t}`);
           }
-        } else if (FS_TOOL_NAMES.has(call.function.name)) {
-          const r = this.fileTool(run, call.function.name, args);
-          messages.push({ role: 'tool', tool_call_id: call.id, content: r.error ? `Error: ${r.text}` : r.text });
+        } else if (FS_TOOL_NAMES.has(call.name)) {
+          const r = this.fileTool(run, call.name, args);
+          reply(call.id, call.name, r.error ? `Error: ${r.text}` : r.text);
         } else {
-          messages.push({ role: 'tool', tool_call_id: call.id, content: `Error: unknown tool ${call.function.name}` });
+          reply(call.id, call.name, `Error: unknown tool ${call.name}`);
         }
       }
       // Most OpenAI-compatible servers only accept images in user messages.
-      if (images.length) messages.push({ role: 'user', content: [{ type: 'text', text: `Screen after your actions (${width}x${height}):` }, ...images.map(imagePart)] });
+      const parts: Part[] = [];
+      if (textReplies.length) parts.push({ type: 'text', text: `Results:\n${textReplies.join('\n')}` });
+      if (images.length) parts.push({ type: 'text', text: `Screen after your actions (${width}x${height}):` }, ...images.map(imagePart));
+      if (parts.length) messages.push({ role: 'user', content: parts });
     }
     return false;
   }
@@ -311,6 +351,36 @@ export function normalizeArgs(a: Record<string, unknown>): Record<string, unknow
   for (const k of ['scroll_amount', 'duration', 'repeat']) if (k in out) out[k] = Number(out[k]);
   for (const k of Object.keys(out)) if (out[k] === null || out[k] === '') delete out[k];
   return out;
+}
+
+/** Tool instructions for models without native tool calling. */
+export function textToolsPrompt(tools: Array<{ function: { name: string; description?: string; parameters: unknown } }>) {
+  const list = tools.map((t) => `- ${t.function.name}: ${t.function.description ?? ''}\n  arguments (JSON schema): ${JSON.stringify(t.function.parameters)}`).join('\n');
+  return `You have these tools:\n${list}\n\nTo use tools, reply with one short sentence, then a JSON block:\n\`\`\`json\n{"calls": [{"tool": "<name>", "args": { ... }}]}\n\`\`\`\nYou'll get the results in the next message. When the task is finished, reply with a short summary and no JSON block.`;
+}
+
+/** Pull tool calls out of a plain-text reply. Accepts {"calls":[...]}, a single {"tool":..} object, or a bare list. */
+export function parseTextToolCalls(text: string): { say: string; calls: Array<{ name: string; args: Record<string, unknown> }> } {
+  const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/);
+  let raw = fence?.[1];
+  if (!raw) {
+    const i = text.search(/[[{]/);
+    raw = i >= 0 ? text.slice(i) : undefined;
+  }
+  const say = (fence ? text.replace(fence[0], '') : raw ? text.slice(0, text.indexOf(raw)) : text).trim();
+  if (!raw) return { say, calls: [] };
+  let v: unknown;
+  try {
+    v = JSON.parse(raw.trim());
+  } catch {
+    return { say: text.trim(), calls: [] };
+  }
+  const list = Array.isArray(v) ? v : v && typeof v === 'object' && Array.isArray((v as { calls?: unknown }).calls) ? (v as { calls: unknown[] }).calls : [v];
+  const calls = list
+    .filter((c): c is Record<string, unknown> => !!c && typeof c === 'object')
+    .map((c) => ({ name: String(c.tool ?? c.name ?? ''), args: ((c.args ?? c.arguments ?? {}) as Record<string, unknown>) }))
+    .filter((c) => c.name);
+  return { say, calls };
 }
 
 function imagePart(b64: string): Part {

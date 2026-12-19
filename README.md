@@ -37,7 +37,7 @@ Settings (⚙) → Model provider:
 
 - **Claude.** Uses Anthropic's native computer-use toolset. This is the most reliable option.
 - **OpenAI, OpenRouter, Gemini.** Any OpenAI-compatible chat API with tool calling and image input.
-- **Ollama / LM Studio (local).** Runs entirely on your machine, and nothing leaves it. Use a vision model with tool calling, e.g. `ollama pull qwen2.5vl:7b`.
+- **Ollama / LM Studio (local).** Runs entirely on your machine, and nothing leaves it. Use a vision model, e.g. `ollama pull qwen3-vl:8b`. Models without native tool calling still work: Backstep has them answer in JSON instead.
 
 Every backend goes through the same journal, the same approval gate and the same undo.
 
