@@ -46,7 +46,7 @@ Every backend goes through the same journal, the same approval gate and the same
 Download the `.dmg` (Mac) or `.exe` (Windows) from [Releases](../../releases).
 
 - **Mac:** allow Backstep under System Settings → Privacy & Security → **Screen Recording** and **Accessibility**. The builds aren't notarised yet, so the first time, right-click the app and choose Open.
-- **Windows:** the installer isn't code-signed yet. SmartScreen will warn; choose More info → Run anyway.
+- **Windows (beta):** built and unit-tested on Windows in CI, but not yet tested much on real machines, so please [open an issue](../../issues) if something breaks. The installer isn't code-signed yet. SmartScreen will warn; choose More info → Run anyway.
 
 ### From source
 
@@ -66,6 +66,7 @@ npm run dist       # build installers into release/
 
 ## Limits (v0.1)
 
+- Windows is beta (see Install).
 - Primary display only.
 - App-level undo needs the app to still be open with the same document.
 - Clicks can't be reversed in general. That's why Careful mode exists.
