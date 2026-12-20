@@ -7,8 +7,9 @@ contextBridge.exposeInMainWorld('backstep', {
   hide: () => ipcRenderer.send('hide'),
   setSettings: (v: Record<string, string>) => ipcRenderer.send('set-settings', v),
   decide: (d: 'allow' | 'deny' | 'allow-rest') => ipcRenderer.send('decide', d),
+  demoTyped: () => ipcRenderer.send('demo-typed'),
   ready: () => ipcRenderer.send('ready'),
-  on: (channel: 'state' | 'say' | 'status' | 'focus-input' | 'approve' | 'rewind' | 'fx', fn: (payload: unknown) => void) => {
+  on: (channel: 'state' | 'say' | 'status' | 'focus-input' | 'approve' | 'rewind' | 'fx' | 'demo-type', fn: (payload: unknown) => void) => {
     ipcRenderer.on(channel, (_e, payload) => fn(payload));
   },
 });

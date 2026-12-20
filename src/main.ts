@@ -210,6 +210,7 @@ async function doRun(text: string) {
     return send('say', 'Backstep needs Accessibility access to click and type. Allow it in System Settings → Privacy & Security → Accessibility, then try again.');
   }
   agent = new Agent(modelConfig(), desktop, journal, trashDir);
+  agent.onFile = (summary) => fx('action', { name: 'file', text: summary });
   desktop.mode = loadSettings().mode;
   busy = true;
   pushState();
@@ -269,6 +270,81 @@ async function snapshot(out: string) {
   app.quit();
 }
 
+// ---------- Dev only: scripted demo + screen recorder (BACKSTEP_DEMO=1, BACKSTEP_RECORD_TO=path.webm) ----------
+const marks: Array<[string, number]> = [];
+const t0 = Date.now();
+const mark = (name: string) => marks.push([name, (Date.now() - t0) / 1000]);
+let recorder: BrowserWindow | undefined;
+
+async function startRecorder(file: string) {
+  const [src] = await desktopCapturer.getSources({ types: ['screen'] });
+  recorder = new BrowserWindow({ show: false, webPreferences: { nodeIntegration: true, contextIsolation: false } });
+  await recorder.loadFile(path.join(__dirname, '..', 'src', 'ui', 'record.html'));
+  recorder.webContents.send('rec-start', { id: src.id, file });
+  await new Promise<void>((r) => ipcMain.once('rec-started', () => r()));
+}
+async function stopRecorder() {
+  if (!recorder) return;
+  recorder.webContents.send('rec-stop');
+  await new Promise<void>((r) => ipcMain.once('rec-saved', () => r()));
+}
+async function until(cond: () => boolean, ms = 600000) {
+  const end = Date.now() + ms;
+  while (!cond() && Date.now() < end) await sleep(200);
+}
+async function demoType(text: string) {
+  win.show();
+  win.focus();
+  win.setIgnoreMouseEvents(false);
+  send('demo-type', text);
+  await new Promise<void>((r) => ipcMain.once('demo-typed', () => r()));
+}
+async function runDemo() {
+  while (win.webContents.isLoading() || overlay.webContents.isLoading()) await sleep(100);
+  const out = process.env.BACKSTEP_RECORD_TO;
+  if (out) await startRecorder(out);
+  // Without screen-recording permission: grab Backstep's own panel as frames.
+  const framesDir = process.env.BACKSTEP_FRAMES;
+  let frameTimer: NodeJS.Timeout | undefined;
+  if (framesDir) {
+    fs.mkdirSync(framesDir, { recursive: true });
+    let n = 0;
+    let grabbing = false;
+    frameTimer = setInterval(async () => {
+      if (grabbing) return;
+      grabbing = true;
+      try {
+        const img = await win.webContents.capturePage();
+        fs.writeFileSync(path.join(framesDir, `f${String(n++).padStart(5, '0')}.png`), img.toPNG());
+        fs.appendFileSync(path.join(framesDir, 'times.txt'), `${(Date.now() - t0) / 1000}\n`);
+      } finally {
+        grabbing = false;
+      }
+    }, 100);
+  }
+  mark('start');
+  if (!framesDir) win.hide();
+  await sleep(1500);
+  mark('panel');
+  await demoType(process.env.BACKSTEP_DEMO_PROMPT || 'Tidy ~/Desktop/demo by file type');
+  await until(() => busy);
+  mark('task-start');
+  await until(() => !busy);
+  mark('task-end');
+  await sleep(2500);
+  await demoType('undo');
+  mark('undo-start');
+  await sleep(300);
+  await until(() => !busy);
+  await sleep(2500);
+  mark('undo-end');
+  await stopRecorder();
+  if (frameTimer) clearInterval(frameTimer);
+  if (out) fs.writeFileSync(out.replace(/\.webm$/, '.marks.json'), JSON.stringify(Object.fromEntries(marks)));
+  if (framesDir) fs.writeFileSync(path.join(framesDir, 'marks.json'), JSON.stringify(Object.fromEntries(marks)));
+  app.quit();
+}
+
 app.whenReady().then(() => {
   if (process.platform === 'darwin') app.dock?.hide();
   journal = new Journal(path.join(dataDir, 'journal.json'));
@@ -311,6 +387,7 @@ app.whenReady().then(() => {
   });
   ipcMain.on('hide', () => win.hide());
   ipcMain.on('ready', () => pushState());
+  if (process.env.BACKSTEP_DEMO === '1') void runDemo();
 });
 
 app.on('will-quit', () => globalShortcut.unregisterAll());

@@ -3,11 +3,14 @@ const edge = document.getElementById('edge');
 const layer = document.getElementById('fx');
 const LABEL = {
   left_click: 'Click', right_click: 'Right-click', double_click: 'Double-click', triple_click: 'Triple-click', middle_click: 'Middle-click',
-  left_click_drag: 'Drag', scroll: 'Scroll', mouse_move: null, type: 'Typing', key: 'Key', hold_key: 'Hold', zoom: null, screenshot: null, wait: null, cursor_position: null,
+  file: 'File', left_click_drag: 'Drag', scroll: 'Scroll', mouse_move: null, type: 'Typing', key: 'Key', hold_key: 'Hold', zoom: null, screenshot: null, wait: null, cursor_position: null,
 };
 function spawn(el, ms) {
   layer.appendChild(el);
   setTimeout(() => el.remove(), ms);
+}
+function shortPaths(t) {
+  return String(t).replace(/~?\/?(?:[^\s/]+\/)+[^\s/]*/g, (p) => p.split('/').filter(Boolean).slice(-2).join('/'));
 }
 function clip(s, n) {
   s = String(s).replace(/\s+/g, ' ');
@@ -25,7 +28,7 @@ backstep.on('fx', (e) => {
   if (e.kind !== 'action') return;
   const label = LABEL[e.name];
   if (label === null) return;
-  const text = e.name === 'type' ? `Typing “${clip(e.text || '', 40)}”` : e.name === 'key' ? `Key ${e.text || ''}` : label || e.name;
+  const text = e.name === 'file' ? shortPaths(e.text) : e.name === 'type' ? `Typing “${clip(e.text || '', 40)}”` : e.name === 'key' ? `Key ${e.text || ''}` : label || e.name;
   if (e.at) {
     const h = document.createElement('div');
     h.className = 'hit';

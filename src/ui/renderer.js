@@ -193,4 +193,16 @@ backstep.on('rewind', () => {
   m.classList.add('spin');
 });
 backstep.on('focus-input', () => input.focus());
+// Dev demo: type like a person, then submit.
+backstep.on('demo-type', async (text) => {
+  input.focus();
+  input.value = '';
+  for (const ch of text) {
+    input.value += ch;
+    await new Promise((r) => setTimeout(r, 45 + Math.random() * 50));
+  }
+  await new Promise((r) => setTimeout(r, 450));
+  $('ask').requestSubmit();
+  backstep.demoTyped();
+});
 backstep.ready();

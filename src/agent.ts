@@ -56,6 +56,8 @@ export interface AgentEvents {
 export class Agent {
   private fs: FsTools;
   busy = false;
+  /** For the on-screen overlay: a file action just happened. */
+  onFile?: (summary: string) => void;
 
   constructor(
     private config: ModelConfig,
@@ -169,10 +171,16 @@ export class Agent {
     // Models without native tool calling get the same tools described in text and answer with JSON.
     let textTools = false;
     let nudged = false;
-    const first = (await this.desktop.perform('screenshot', {})) as { data: string };
+    // A file-only task still works when the screen can't be captured (e.g. permission not granted yet).
+    const first = await (this.desktop.perform('screenshot', {}) as Promise<{ data?: string }>)
+      .then((r) => (typeof r?.data === 'string' && r.data ? { data: r.data } : new Error(`${JSON.stringify(r).slice(0, 200)}.`)))
+      .catch((e: unknown) => (e instanceof Error ? e : new Error(String(e))));
+    const opening = first instanceof Error
+      ? [{ type: 'text' as const, text: `${prompt}\n\n(The screen can't be seen right now: ${first.message} File tools still work. If the task needs the screen, say so and stop.)` }]
+      : [{ type: 'text' as const, text: `${prompt}\n\n(Current screen attached, ${width}x${height} pixels.)` }, imagePart(first.data)];
     const messages: CompatMessage[] = [
       { role: 'system', content: SYSTEM },
-      { role: 'user', content: [{ type: 'text', text: `${prompt}\n\n(Current screen attached, ${width}x${height} pixels.)` }, imagePart(first.data)] },
+      { role: 'user', content: opening },
     ];
 
     for (let turn = 0; turn < MAX_TURNS; turn++) {
@@ -247,7 +255,9 @@ export class Agent {
             if (!MEMBERS.includes(action)) throw new ToolError(`Unknown action "${action}". Use one of: ${MEMBERS.join(', ')}`);
             const out = await this.desktop.perform(action as B.BetaComputerMemberName, normalizeArgs(args));
             if (out && typeof out === 'object' && 'data' in out) {
-              images.push((out as { data: string }).data);
+              const data = (out as { data?: unknown }).data;
+              if (typeof data !== 'string' || !data) throw new Error("The screen can't be captured right now.");
+              images.push(data);
               reply(call.id, call.name, 'Screenshot taken; it is attached in the next message.');
             } else if (out && typeof out === 'object' && 'x' in out) {
               const p = out as { x: number; y: number };
@@ -279,7 +289,10 @@ export class Agent {
   private fileTool(run: Run, name: string, input: unknown): { text: string; error?: boolean } {
     try {
       const r = this.fs.run(name, (input ?? {}) as Record<string, unknown>);
-      if (name !== 'list_folder') this.journal.record(run, name, r.summary, r.inverse);
+      if (name !== 'list_folder') {
+        this.journal.record(run, name, r.summary, r.inverse);
+        this.onFile?.(r.summary);
+      }
       return { text: r.text };
     } catch (e) {
       return { text: e instanceof Error ? e.message : String(e), error: true };

@@ -1,0 +1,20 @@
+<!doctype html>
+<html><body><script>
+// Dev-only screen recorder for the demo video. Runs in a hidden window.
+const { ipcRenderer } = require('electron');
+const fs = require('fs');
+let rec, chunks = [], file;
+ipcRenderer.on('rec-start', async (_e, { id, file: f }) => {
+  file = f;
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: id, maxFrameRate: 30 } } });
+  rec = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp9', videoBitsPerSecond: 12_000_000 });
+  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  rec.onstop = async () => {
+    fs.writeFileSync(file, Buffer.from(await new Blob(chunks).arrayBuffer()));
+    ipcRenderer.send('rec-saved');
+  };
+  rec.start(1000);
+  ipcRenderer.send('rec-started');
+});
+ipcRenderer.on('rec-stop', () => rec && rec.stop());
+</script></body></html>
