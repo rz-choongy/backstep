@@ -54,7 +54,10 @@ let busy = false;
 
 // ---- screen capture (Electron, works on macOS and Windows) ----
 async function grab(width: number, height: number) {
-  const [src] = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width, height } });
+  // Always the primary display: that's where clicks land. The first listed screen can be another monitor.
+  const primary = String(eScreen.getPrimaryDisplay().id);
+  const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width, height } });
+  const src = sources.find((s) => s.display_id === primary) ?? (sources.length === 1 ? sources[0] : undefined);
   if (!src || src.thumbnail.isEmpty()) {
     throw new Error(process.platform === 'darwin' ? 'Screen capture is blocked. Allow Backstep under System Settings → Privacy & Security → Screen Recording, then reopen it.' : 'Screen capture failed.');
   }
@@ -277,7 +280,11 @@ const mark = (name: string) => marks.push([name, (Date.now() - t0) / 1000]);
 let recorder: BrowserWindow | undefined;
 
 async function startRecorder(file: string) {
-  const [src] = await desktopCapturer.getSources({ types: ['screen'] });
+  // Record the primary display (where Backstep and the work are), not whichever screen is listed first.
+  const primary = String(eScreen.getPrimaryDisplay().id);
+  const sources = await desktopCapturer.getSources({ types: ['screen'] });
+  const src = sources.find((s) => s.display_id === primary);
+  if (!src) throw new Error(`Primary display not found among ${sources.length} screens; not recording.`);
   recorder = new BrowserWindow({ show: false, webPreferences: { nodeIntegration: true, contextIsolation: false } });
   await recorder.loadFile(path.join(__dirname, '..', 'src', 'ui', 'record.html'));
   recorder.webContents.send('rec-start', { id: src.id, file });
@@ -288,7 +295,7 @@ async function stopRecorder() {
   recorder.webContents.send('rec-stop');
   await new Promise<void>((r) => ipcMain.once('rec-saved', () => r()));
 }
-async function until(cond: () => boolean, ms = 600000) {
+async function until(cond: () => boolean, ms = 45 * 60000) {
   const end = Date.now() + ms;
   while (!cond() && Date.now() < end) await sleep(200);
 }
