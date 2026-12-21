@@ -9,6 +9,8 @@ import { Journal } from './journal';
 import { undoRun } from './undo';
 
 const HOTKEY = 'CommandOrControl+Shift+Space';
+// Smoke tests run with their own settings, away from yours.
+if (process.env.BACKSTEP_USER_DATA) app.setPath('userData', process.env.BACKSTEP_USER_DATA);
 const dataDir = path.join(os.homedir(), '.backstep');
 const trashDir = path.join(dataDir, 'trash');
 const keyFile = () => path.join(app.getPath('userData'), 'key.bin');
