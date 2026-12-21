@@ -24,7 +24,7 @@ jobs:
         run: |
           shopt -s nullglob
           found=(release/win-unpacked/Backstep.exe release/mac*/Backstep.app/Contents/MacOS/Backstep)
-          exe=${found[0]}
+          exe=; for f in "${found[@]}"; do [ -e "$f" ] && exe=$f && break; done
           echo "testing $exe"
           node scripts/smoke.mjs "$exe"
       - uses: actions/upload-artifact@v4
