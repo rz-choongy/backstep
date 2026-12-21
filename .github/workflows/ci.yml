@@ -22,7 +22,9 @@ jobs:
       - name: Smoke test the packaged app (screenshot, mouse, file steps, undo)
         shell: bash
         run: |
-          exe=$(ls release/win-unpacked/Backstep.exe release/mac*/Backstep.app/Contents/MacOS/Backstep 2>/dev/null | head -1)
+          shopt -s nullglob
+          found=(release/win-unpacked/Backstep.exe release/mac*/Backstep.app/Contents/MacOS/Backstep)
+          exe=${found[0]}
           echo "testing $exe"
           node scripts/smoke.mjs "$exe"
       - uses: actions/upload-artifact@v4
