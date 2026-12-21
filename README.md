@@ -4,6 +4,8 @@
 
 Press `⌘⇧Space` (Mac) or `Ctrl+Shift+Space` (Windows) and tell it what to do. It drives your mouse and keyboard while you watch. Then say **"undo"** and everything it did is put back, with no model call and no waiting.
 
+▶ **[Watch the 30-second demo](https://github.com/rz-choongy/backstep/releases/download/v0.1.0/backstep-demo.mp4)**: a real run on a local model, then "undo".
+
 Every other open-source Skydive-style agent asks you to trust it before it acts. Backstep records an inverse for every action, so you can take it back afterwards.
 
 | | Skydive | Other clones | **Backstep** |
